@@ -1,0 +1,194 @@
+// SSRMIS database schema.
+// Every relation uses onDelete: Restrict, so important records can never be deleted
+// by accident (users are deactivated, not deleted; requests are never deleted).
+
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client" // uses the driver adapter (pg) instead of a native query-engine binary
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  STAFF
+  ADMIN
+}
+
+enum RequestStatus {
+  SUBMITTED
+  IN_PROGRESS
+  MORE_INFO_NEEDED
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id              String    @id @default(uuid())
+  name            String
+  email           String    @unique // always stored lower-case
+  passwordHash    String
+  role            Role      @default(STUDENT)
+  departmentId    Int? // only meaningful for STAFF (enforced by a CHECK constraint)
+  isActive        Boolean   @default(true)
+  emailVerifiedAt DateTime? // null = email address not verified yet
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  department        Department?               @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  requests          ServiceRequest[]          @relation("StudentRequests")
+  assignedRequests  ServiceRequest[]          @relation("AssignedStaff")
+  comments          Comment[]
+  historyEntries    RequestHistory[]
+  auditLogs         AuditLog[]
+  documents         Document[]
+  sessions          Session[]
+  verificationTokens EmailVerificationToken[]
+
+  @@index([role, departmentId])
+}
+
+model Department {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  services Service[]
+  requests ServiceRequest[]
+}
+
+model Service {
+  id           Int      @id @default(autoincrement())
+  name         String   @unique
+  description  String   @default("")
+  departmentId Int // the department that handles NEW requests for this service
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  department Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  requests   ServiceRequest[]
+}
+
+model ServiceRequest {
+  id              Int           @id @default(autoincrement())
+  studentId       String
+  serviceId       Int
+  departmentId    Int // SNAPSHOT of the routing at submission time; never changes when routing changes
+  details         String
+  status          RequestStatus @default(SUBMITTED)
+  assignedStaffId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  student       User             @relation("StudentRequests", fields: [studentId], references: [id], onDelete: Restrict)
+  service       Service          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  department    Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  assignedStaff User?            @relation("AssignedStaff", fields: [assignedStaffId], references: [id], onDelete: Restrict)
+  comments      Comment[]
+  history       RequestHistory[]
+  documents     Document[]
+
+  @@index([departmentId, status])
+  @@index([studentId])
+  @@index([serviceId])
+  @@index([createdAt])
+}
+
+model Comment {
+  id        Int      @id @default(autoincrement())
+  requestId Int
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  request ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  author  User           @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+}
+
+model RequestHistory {
+  id          Int            @id @default(autoincrement())
+  requestId   Int
+  fromStatus  RequestStatus? // null for the very first entry (creation)
+  toStatus    RequestStatus
+  changedById String
+  note        String?
+  createdAt   DateTime       @default(now())
+
+  request   ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  changedBy User           @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    String? // null for events with no logged-in user (e.g. failed login)
+  action     String
+  entityType String?
+  entityId   String?
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model Document {
+  id           String   @id @default(uuid())
+  requestId    Int
+  uploadedById String
+  originalName String
+  storageKey   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  uploadedBy User           @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  userId     String
+  tokenHash  String   @unique // SHA-256 of the cookie value; the raw token is never stored
+  csrfToken  String
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
