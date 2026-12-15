@@ -53,13 +53,18 @@ const schema = z
     LOGIN_RATE_MAX: z.coerce.number().int().positive().default(5),
     RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().positive().default(15),
 
-    MAIL_DRIVER: z.enum(["console", "smtp", "memory"]).default("console"),
+    MAIL_DRIVER: z
+      .enum(["console", "smtp", "brevo", "memory"])
+      .default("console"),
     MAIL_FROM: z.string().default("SSRMIS <no-reply@localhost>"),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
     SMTP_SECURE: bool(false),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
+    BREVO_API_KEY: z.string().optional(),
+    BREVO_SENDER_EMAIL: z.string().email().optional(),
+    BREVO_SENDER_NAME: z.string().optional(),
 
     STORAGE_DRIVER: z.enum(["local", "s3", "memory"]).default("local"),
     STORAGE_LOCAL_DIR: z.string().default("./storage-private"),
@@ -88,8 +93,27 @@ const schema = z
         if (!e[k]) bad(k, `${k} is required when STORAGE_DRIVER=s3`);
       }
     }
-    if (e.MAIL_DRIVER === "smtp" && !e.SMTP_HOST)
+    if (e.MAIL_DRIVER === "smtp" && !e.SMTP_HOST) {
       bad("SMTP_HOST", "SMTP_HOST is required when MAIL_DRIVER=smtp");
+    }
+
+    if (e.MAIL_DRIVER === "brevo") {
+      if (!e.BREVO_API_KEY)
+        bad(
+          "BREVO_API_KEY",
+          "BREVO_API_KEY is required when MAIL_DRIVER=brevo",
+        );
+      if (!e.BREVO_SENDER_EMAIL)
+        bad(
+          "BREVO_SENDER_EMAIL",
+          "A valid BREVO_SENDER_EMAIL is required when MAIL_DRIVER=brevo",
+        );
+      if (!e.BREVO_SENDER_NAME?.trim())
+        bad(
+          "BREVO_SENDER_NAME",
+          "BREVO_SENDER_NAME is required when MAIL_DRIVER=brevo",
+        );
+    }
     if (e.NODE_ENV === "production") {
       const productionDomains = e.ALLOWED_EMAIL_DOMAINS.map((d) =>
         d.trim().toLowerCase().replace(/^@/, ""),
@@ -113,11 +137,15 @@ const schema = z
           "STORAGE_DRIVER",
           "production needs STORAGE_DRIVER=s3 (hosted disks are wiped on redeploy)",
         );
-      if (e.MAIL_DRIVER !== "smtp" && e.REQUIRE_EMAIL_VERIFICATION)
+      if (
+        !["smtp", "brevo"].includes(e.MAIL_DRIVER) &&
+        e.REQUIRE_EMAIL_VERIFICATION
+      ) {
         bad(
           "MAIL_DRIVER",
-          "production with email verification needs MAIL_DRIVER=smtp, otherwise nobody can verify their email",
+          "production with email verification needs MAIL_DRIVER=smtp or brevo",
         );
+      }
     }
   });
 

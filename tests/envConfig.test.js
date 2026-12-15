@@ -16,6 +16,14 @@ const validProductionConfig = {
   S3_SECRET_ACCESS_KEY: "test-secret",
 };
 
+const validBrevoConfig = {
+  ...validProductionConfig,
+  MAIL_DRIVER: "brevo",
+  BREVO_API_KEY: "test-api-key",
+  BREVO_SENDER_EMAIL: "verified@example.com",
+  BREVO_SENDER_NAME: "SSRMIS - University of The Gambia",
+};
+
 describe("production email domain configuration", () => {
   it("accepts exactly the UTG domain", () => {
     expect(() => loadConfig(validProductionConfig)).not.toThrow();
@@ -72,5 +80,31 @@ describe("production email domain configuration", () => {
         ALLOWED_EMAIL_DOMAINS: "",
       }),
     ).not.toThrow();
+  });
+});
+
+describe("production Brevo email configuration", () => {
+  it("accepts Brevo when all required settings are supplied", () => {
+    expect(() => loadConfig(validBrevoConfig)).not.toThrow();
+  });
+
+  it("rejects Brevo when the API key is missing", () => {
+    const config = { ...validBrevoConfig };
+    delete config.BREVO_API_KEY;
+
+    expect(() => loadConfig(config)).toThrow(/BREVO_API_KEY/);
+  });
+  it("rejects Brevo when the sender name is missing", () => {
+    const config = { ...validBrevoConfig };
+    delete config.BREVO_SENDER_NAME;
+
+    expect(() => loadConfig(config)).toThrow(/BREVO_SENDER_NAME/);
+  });
+
+  it("rejects Brevo when the sender email is missing", () => {
+    const config = { ...validBrevoConfig };
+    delete config.BREVO_SENDER_EMAIL;
+
+    expect(() => loadConfig(config)).toThrow(/BREVO_SENDER_EMAIL/);
   });
 });
